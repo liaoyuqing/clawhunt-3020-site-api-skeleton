@@ -12,6 +12,7 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 from ipaddress import ip_network
+from urllib.parse import urlsplit
 from uuid import UUID
 
 
@@ -65,8 +66,23 @@ def parse_origin_list(raw: str) -> tuple[str, ...]:
             continue
         if origin == "*":
             raise ConfigError("SITE_ALLOWED_ORIGINS must not contain '*'")
-        if "://" not in origin:
-            raise ConfigError(f"origin {origin!r} must include a scheme")
+        split = urlsplit(origin)
+        # Only a bare http(s) origin is acceptable.  file:, data:, null,
+        # userinfo, paths, queries and fragments would all end up echoed in
+        # Access-Control-Allow-Origin, so they fail at start-up instead.
+        if (
+            split.scheme not in {"http", "https"}
+            or not split.hostname
+            or split.username
+            or split.password
+            or split.path
+            or split.query
+            or split.fragment
+            or f"{split.scheme}://{split.netloc}" != origin
+        ):
+            raise ConfigError(
+                f"origin {origin!r} must be http(s)://host[:port] with no path, query or userinfo"
+            )
         if origin not in origins:
             origins.append(origin)
     if not origins:

@@ -146,6 +146,9 @@ existence of a draft is not leaked.
 * Fixed window, one Redis counter per (method, client IP, window). Keys look
   like `site:rl:get:<ip>:<window_id>`.
 * GET and POST use independent buckets, so a form flood cannot starve reads.
+* The limiter is middleware keyed on the method and the `/api/site` prefix, not
+  on individual routes: every POST under the prefix consumes the POST budget,
+  including a path that returns `404`.
 * The client IP is the socket peer. `X-Forwarded-For` is read only when
   `SITE_TRUST_PROXY_HEADERS=1` **and** the peer matches `SITE_TRUSTED_PROXIES`;
   otherwise a caller could spoof a new identity per request and bypass the cap.
@@ -160,8 +163,9 @@ existence of a draft is not leaked.
 
 ## CORS
 
-Only the origins listed in `SITE_ALLOWED_ORIGINS` are echoed back. A wildcard
-is rejected at start-up. Preflight requests are answered for `GET`, `POST` and
+Only the origins listed in `SITE_ALLOWED_ORIGINS` are echoed back. Every entry
+must be a bare `http(s)://host[:port]`: a wildcard, a path, userinfo or a
+non-HTTP scheme (`null`, `file:`, `data:`) fails at start-up. Preflight requests are answered for `GET`, `POST` and
 `OPTIONS`; `If-None-Match` and the required `X-Site-Client` header are allowed
 request headers, and `ETag` plus the rate-limit headers are exposed to the
 browser.

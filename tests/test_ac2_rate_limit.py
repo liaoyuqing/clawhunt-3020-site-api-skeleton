@@ -186,3 +186,25 @@ def test_forwarded_for_used_behind_trusted_proxy(
         assert client.post("/api/site/leads", json=LEAD, headers=first).status_code == 429
         other = {"X-Forwarded-For": "203.0.113.8", "X-Site-Client": "site-web"}
         assert client.post("/api/site/leads", json=LEAD, headers=other).status_code == 201
+
+
+def test_post_limit_applies_to_every_path_under_the_prefix(
+    settings, session_factory, redis_client, rate_limit_prefix
+):
+    clock = FakeClock()
+    limiter = FixedWindowLimiter(
+        redis_client, prefix=rate_limit_prefix, window_seconds=60, clock=clock
+    )
+    app = create_app(settings, session_factory=session_factory, limiter=limiter)
+    with TestClient(
+        app,
+        client=("anon-a.site.test", 51000),
+        headers={"X-Site-Client": "site-web"},
+    ) as client:
+        # The limiter is a middleware keyed on method + prefix, not on a route,
+        # so even a path that does not exist consumes the POST budget.
+        for _ in range(10):
+            assert client.post("/api/site/does-not-exist", json=LEAD).status_code == 404
+        blocked = client.post("/api/site/does-not-exist", json=LEAD)
+        assert blocked.status_code == 429
+        assert 1 <= int(blocked.headers["Retry-After"]) <= 60

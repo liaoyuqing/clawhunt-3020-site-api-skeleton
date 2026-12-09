@@ -103,10 +103,26 @@ def test_origin_list_rejects_wildcard():
         parse_origin_list("https://www.example.test,*")
     with pytest.raises(ConfigError):
         parse_origin_list("  ,  ")
+    for unsafe in (
+        "null",
+        "file:///etc/passwd",
+        "data:text/html,<script>alert(1)</script>",
+        "https://www.example.test/app",
+        "https://user:pass@www.example.test",
+    ):
+        with pytest.raises(ConfigError):
+            parse_origin_list(unsafe)
     assert parse_origin_list("https://a.example.test/,https://b.example.test") == (
         "https://a.example.test",
         "https://b.example.test",
     )
+
+
+def test_non_http_origins_never_receive_cors_headers(client):
+    for origin in ("null", "file:///etc/passwd", "data:text/html,x"):
+        response = client.get("/api/site/pages", headers={"Origin": origin})
+        assert response.status_code == 200
+        assert "access-control-allow-origin" not in response.headers
 
 
 def test_wildcard_origin_cannot_start_the_app(settings, session_factory):
