@@ -1,0 +1,6 @@
+wrote docs\openapi-site.json paths=5 bytes=7281
+  /api/site/healthz [GET]
+  /api/site/leads [POST]
+  /api/site/pages [GET]
+  /api/site/pages/{slug} [GET]
+  /api/site/settings [GET]

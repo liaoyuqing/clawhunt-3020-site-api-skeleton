@@ -1,0 +1,8 @@
+GET /api/site/healthz -> 200 status=ok database=ok
+GET /api/site/pages -> 200 cache-control=public, max-age=300 etag="b6f8ed721cd8a273bc162929835f7449" items=2 total=2
+GET /api/site/pages (If-None-Match) -> 304 body_bytes=0 etag_same=True
+CORS allowed origin -> allow-origin=https://www.member-site.test
+CORS unlisted origin -> allow-origin=<absent>
+GET /api/site/pages?org_id=<foreign> -> total=2 slugs=['about', 'membership']
+POST /api/site/leads x10 -> [201, 201, 201, 201, 201, 201, 201, 201, 201, 201] ; 11th -> 429 retry-after=57 body_code=429
+overall: PASS

@@ -1,0 +1,11 @@
+order 3020 acceptance evidence (measured, not estimated)
+run_at: 2026-12-09T15:37:37+00:00
+postgres: 16.16
+redis_ping: True
+
+AC1 PASS published_returned=2 total=2 hidden_detail_404=[404, 404, 404, 404] visible_settings=['ev-site-name'] db_rows=6
+AC2 PASS first_ten=[201, 201, 201, 201, 201, 201, 201, 201, 201, 201] eleventh=429 retry_after=57 body_code=429
+AC3 PASS etag="7e1086fdca57418e2ae2f5ad5ae1cf44" cache_control=public, max-age=300 conditional=304 body_bytes=0
+AC4 PASS foreign_query_slugs=2 post_status=201 stored_leads=11 stored_org_env_match=True
+
+overall: PASS

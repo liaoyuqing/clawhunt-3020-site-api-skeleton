@@ -1,0 +1,12 @@
+fastapi==0.165.2
+uvicorn==0.55.0
+SQLAlchemy==2.1.10
+alembic==1.20.1
+psycopg[binary]==3.3.9
+redis==6.4.0
+pydantic==2.14.4
+
+# test only
+pytest==8.4.2
+httpx==0.29.0
+fakeredis==2.41.0
