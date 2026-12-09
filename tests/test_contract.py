@@ -159,9 +159,24 @@ def test_second_client_ip_is_not_affected_by_first(app):
                 "/api/site/leads",
                 headers={"X-Site-Client": "site-web"},
                 json={"name": "A", "contact": "a@example.test", "message": "hi"},
-            ).status_code == 201
+            ).status_code == 202
     with TestClient(app, client=("anon-b.site.test", 51000)) as second:
         assert second.get("/api/site/healthz").status_code == 200
+
+
+def test_valid_posts_persist_nothing(client, session_factory):
+    from sqlalchemy import func, select
+
+    from app.models import SiteLead
+
+    payload = {"name": "A", "contact": "a@example.test", "message": "hello"}
+    for _ in range(3):
+        response = client.post("/api/site/leads", json=payload)
+        assert response.status_code == 202, response.text
+        assert response.json()["data"] == {"accepted": True, "stored": False, "source": "site"}
+        assert response.headers.get("etag") is None
+    with session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(SiteLead)) == 0
 
 
 def test_lead_post_without_client_header_is_rejected(client, session_factory):

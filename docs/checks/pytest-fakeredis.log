@@ -1,1 +1,54 @@
-44 passed in 77.91s (0:01:17)
+.............................................                            [100%]
+=================================== PASSES ====================================
+___________ test_page_list_only_returns_published_rows_of_this_site ___________
+---------------------------- Captured stderr setup ----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_site_public, Create the public site tables.
+=========================== short test summary info ===========================
+PASSED tests/test_ac1_public_visibility.py::test_page_list_only_returns_published_rows_of_this_site
+PASSED tests/test_ac1_public_visibility.py::test_page_detail_returns_404_for_every_hidden_state
+PASSED tests/test_ac1_public_visibility.py::test_settings_hide_draft_deleted_and_other_tenant
+PASSED tests/test_ac1_public_visibility.py::test_soft_deleted_row_still_exists_in_database
+PASSED tests/test_ac1_public_visibility.py::test_client_cannot_ask_for_hidden_states
+PASSED tests/test_ac2_rate_limit.py::test_eleventh_post_is_blocked_with_retry_after
+PASSED tests/test_ac2_rate_limit.py::test_get_budget_is_independent_from_post
+PASSED tests/test_ac2_rate_limit.py::test_get_limit_is_120_per_minute
+PASSED tests/test_ac2_rate_limit.py::test_other_client_has_its_own_budget
+PASSED tests/test_ac2_rate_limit.py::test_window_reset_allows_traffic_again
+PASSED tests/test_ac2_rate_limit.py::test_redis_outage_falls_back_to_local_counter
+PASSED tests/test_ac2_rate_limit.py::test_forwarded_for_ignored_from_untrusted_peer
+PASSED tests/test_ac2_rate_limit.py::test_forwarded_for_used_behind_trusted_proxy
+PASSED tests/test_ac2_rate_limit.py::test_post_limit_applies_to_every_path_under_the_prefix
+PASSED tests/test_ac3_etag_cache.py::test_get_has_cache_control_and_strong_etag
+PASSED tests/test_ac3_etag_cache.py::test_same_if_none_match_returns_304_without_body
+PASSED tests/test_ac3_etag_cache.py::test_weak_and_listed_validators_also_match
+PASSED tests/test_ac3_etag_cache.py::test_stale_validator_gets_fresh_body_and_new_etag
+PASSED tests/test_ac3_etag_cache.py::test_detail_settings_and_healthz_are_cacheable
+PASSED tests/test_ac3_etag_cache.py::test_post_is_not_cached
+PASSED tests/test_ac3_etag_cache.py::test_error_responses_are_not_publicly_cacheable
+PASSED tests/test_ac4_org_scope.py::test_other_org_query_parameter_is_ignored
+PASSED tests/test_ac4_org_scope.py::test_cannot_read_another_org_page_by_slug
+PASSED tests/test_ac4_org_scope.py::test_settings_stay_in_env_scope
+PASSED tests/test_ac4_org_scope.py::test_post_body_tenant_fields_are_rejected
+PASSED tests/test_ac4_org_scope.py::test_healthz_reports_configured_scope
+PASSED tests/test_contract.py::test_success_envelope_shape
+PASSED tests/test_contract.py::test_not_found_and_method_errors_use_envelope
+PASSED tests/test_contract.py::test_validation_error_uses_envelope
+PASSED tests/test_contract.py::test_cors_allows_listed_origin
+PASSED tests/test_contract.py::test_cors_omits_unlisted_origin
+PASSED tests/test_contract.py::test_cors_preflight
+PASSED tests/test_contract.py::test_cors_preflight_from_unlisted_origin_is_rejected
+PASSED tests/test_contract.py::test_pagination_bounds
+PASSED tests/test_contract.py::test_healthz
+PASSED tests/test_contract.py::test_openapi_documents_public_paths_without_tenant_parameters
+PASSED tests/test_contract.py::test_origin_list_rejects_wildcard
+PASSED tests/test_contract.py::test_non_http_origins_never_receive_cors_headers
+PASSED tests/test_contract.py::test_wildcard_origin_cannot_start_the_app
+PASSED tests/test_contract.py::test_trust_proxy_headers_require_an_explicit_proxy_list
+PASSED tests/test_contract.py::test_second_client_ip_is_not_affected_by_first
+PASSED tests/test_contract.py::test_valid_posts_persist_nothing
+PASSED tests/test_contract.py::test_lead_post_without_client_header_is_rejected
+PASSED tests/test_request_limits.py::test_oversized_body_is_rejected_before_parsing
+PASSED tests/test_request_limits.py::test_field_constraints_return_422_not_500
+45 passed in 50.26s

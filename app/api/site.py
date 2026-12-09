@@ -18,7 +18,7 @@ from app.api.deps import get_db
 from app.config import Settings
 from app.core.envelope import ok
 from app.core.public_scope import public_scope_clause, public_select
-from app.models import SiteLead, SitePage, SiteSetting
+from app.models import SitePage, SiteSetting
 from app.schemas import LeadCreate
 
 router = APIRouter(tags=["site"])
@@ -120,33 +120,22 @@ def list_settings(request: Request, db: Session = Depends(get_db)) -> Any:
     )
 
 
-@router.post("/leads", status_code=201, summary="Submit an enquiry (rate limited)")
+@router.post("/leads", status_code=202, summary="Validate an enquiry without storing it")
 def create_lead(
     payload: LeadCreate,
-    request: Request,
     x_site_client: str = Header(
         min_length=1,
         max_length=40,
         alias="X-Site-Client",
         description="Required custom header; browser forms cannot set it, which blocks CSRF.",
     ),
-    db: Session = Depends(get_db),
 ) -> Any:
-    settings = _settings(request)
-    lead = SiteLead(
-        org_id=settings.org_id,
-        site_id=settings.site_id,
-        created_by="anonymous",
-        contact_name=payload.name,
-        contact=payload.contact,
-        message=payload.message,
-        source=payload.source,
-        status="new",
-    )
-    db.add(lead)
-    db.commit()
-    db.refresh(lead)
+    """Example write path: validates a payload and stores nothing.
+
+    It exists only to carry the POST limit that AC2 measures.  No table is
+    touched, so an anonymous caller cannot fill the database through it.
+    """
     return ok(
-        {"id": str(lead.id), "status": lead.status, "created_at": _iso(lead.created_at)},
-        status_code=201,
+        {"accepted": True, "stored": False, "source": payload.source},
+        status_code=202,
     )

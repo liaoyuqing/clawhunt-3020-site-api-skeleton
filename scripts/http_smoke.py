@@ -72,7 +72,7 @@ def main() -> int:
             f"POST /api/site/leads x10 -> {codes} ; 11th -> {eleventh.status_code} "
             f"retry-after={eleventh.headers.get('retry-after')} body_code={eleventh.json()['code']}"
         )
-        ok = ok and codes == [201] * 10 and eleventh.status_code == 429
+        ok = ok and codes == [202] * 10 and eleventh.status_code == 429
 
     print("\n".join(lines))
     print(f"overall: {'PASS' if ok else 'FAIL'}")

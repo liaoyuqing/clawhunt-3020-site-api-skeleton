@@ -75,7 +75,7 @@ def test_post_is_not_cached(client):
         "/api/site/leads",
         json={"name": "A", "contact": "a@example.test", "message": "hello"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert "etag" not in response.headers
     assert "cache-control" not in response.headers
 

@@ -1,4 +1,4 @@
-﻿wrote docs\openapi-site.json paths=5 bytes=7281
+wrote docs\openapi-site.json paths=5 bytes=8103
   /api/site/healthz [GET]
   /api/site/leads [POST]
   /api/site/pages [GET]

@@ -73,18 +73,22 @@ def test_post_body_tenant_fields_are_rejected(client, session_factory):
     with session_factory() as session:
         assert session.scalars(select(SiteLead)).all() == []
 
-    stored = client.post(
+    accepted = client.post(
         "/api/site/leads",
         params={"org_id": str(OTHER_ORG_ID), "site_id": str(OTHER_SITE_ID)},
         json=LEAD,
     )
-    assert stored.status_code == 201, stored.text
+    assert accepted.status_code == 202, accepted.text
+    body = accepted.json()["data"]
+    assert body["accepted"] is True
+    assert body["stored"] is False
     with session_factory() as session:
-        rows = session.scalars(select(SiteLead)).all()
-    assert len(rows) == 1
-    assert rows[0].org_id == ORG_ID
-    assert rows[0].site_id == SITE_ID
-    assert rows[0].status == "new"
+        assert session.scalars(select(SiteLead)).all() == []
+
+    # The write path never persists, so tenant columns cannot be smuggled in
+    # through it either: the env scope is the only scope this service has.
+    with session_factory() as session:
+        assert session.scalars(select(SiteLead).where(SiteLead.org_id == ORG_ID)).all() == []
 
 
 def test_healthz_reports_configured_scope(client):

@@ -165,7 +165,7 @@ def main() -> int:
         blocked = client.post("/api/site/leads", json=lead)
         retry_after = blocked.headers.get("Retry-After", "")
         ac2 = (
-            first_ten == [201] * 10
+            first_ten == [202] * 10
             and blocked.status_code == 429
             and retry_after.isdigit()
             and 1 <= int(retry_after) <= 60
@@ -204,22 +204,24 @@ def main() -> int:
             json={**lead, "org_id": str(OTHER_ORG), "site_id": str(OTHER_SITE)},
             params={"org_id": str(OTHER_ORG)},
         )
+        with factory() as session:
+            leads_before = len(session.scalars(select(SiteLead)).all())
         created = tenant_client.post("/api/site/leads", json=lead)
         with factory() as session:
-            stored = session.scalars(select(SiteLead).where(SiteLead.message == MARK)).all()
+            leads_after = len(session.scalars(select(SiteLead)).all())
         ac4 = (
             [item["slug"] for item in foreign["items"]] == ["ev-about", "ev-membership"]
             and rejected.status_code == 422
-            and created.status_code == 201
-            and len(stored) == 11
-            and all(row.org_id == settings.org_id and row.site_id == settings.site_id for row in stored)
+            and created.status_code == 202
+            and created.json()["data"]["stored"] is False
+            and leads_after == leads_before
         )
         ok = ok and ac4
         report.append(
             f"AC4 {'PASS' if ac4 else 'FAIL'} foreign_query_slugs={len(foreign['items'])} "
             f"tenant_body_status={rejected.status_code} clean_post_status={created.status_code} "
-            f"stored_leads={len(stored)} "
-            f"stored_org_env_match={all(row.org_id == settings.org_id for row in stored)}"
+            f"stored={created.json()['data']['stored']} leads_before={leads_before} "
+            f"leads_after={leads_after} tenant_rows_visible={len(foreign['items'])}"
         )
     finally:
         try:

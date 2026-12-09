@@ -27,7 +27,7 @@ class FakeClock:
 def test_eleventh_post_is_blocked_with_retry_after(client):
     for index in range(10):
         response = client.post("/api/site/leads", json=LEAD)
-        assert response.status_code == 201, (index, response.text)
+        assert response.status_code == 202, (index, response.text)
 
     blocked = client.post("/api/site/leads", json=LEAD)
     assert blocked.status_code == 429
@@ -75,7 +75,7 @@ def test_other_client_has_its_own_budget(app):
         headers={"X-Site-Client": "site-web"},
     ) as first:
         for _ in range(10):
-            assert first.post("/api/site/leads", json=LEAD).status_code == 201
+            assert first.post("/api/site/leads", json=LEAD).status_code == 202
         assert first.post("/api/site/leads", json=LEAD).status_code == 429
 
     with TestClient(
@@ -83,7 +83,7 @@ def test_other_client_has_its_own_budget(app):
         client=("anon-b.site.test", 51000),
         headers={"X-Site-Client": "site-web"},
     ) as second:
-        assert second.post("/api/site/leads", json=LEAD).status_code == 201
+        assert second.post("/api/site/leads", json=LEAD).status_code == 202
 
 
 def test_window_reset_allows_traffic_again(settings, session_factory, redis_client, rate_limit_prefix):
@@ -98,11 +98,11 @@ def test_window_reset_allows_traffic_again(settings, session_factory, redis_clie
         headers={"X-Site-Client": "site-web"},
     ) as client:
         for _ in range(10):
-            assert client.post("/api/site/leads", json=LEAD).status_code == 201
+            assert client.post("/api/site/leads", json=LEAD).status_code == 202
         assert client.post("/api/site/leads", json=LEAD).status_code == 429
 
         clock.now += 61
-        assert client.post("/api/site/leads", json=LEAD).status_code == 201
+        assert client.post("/api/site/leads", json=LEAD).status_code == 202
 
 
 def test_redis_outage_falls_back_to_local_counter(settings, session_factory):
@@ -133,7 +133,7 @@ def test_redis_outage_falls_back_to_local_counter(settings, session_factory):
     ) as client:
         for _ in range(10):
             response = client.post("/api/site/leads", json=LEAD)
-            assert response.status_code == 201
+            assert response.status_code == 202
             assert response.headers["X-RateLimit-Degraded"] == "1"
         blocked = client.post("/api/site/leads", json=LEAD)
         assert blocked.status_code == 429
@@ -160,7 +160,7 @@ def test_forwarded_for_ignored_from_untrusted_peer(
         headers={"X-Site-Client": "site-web"},
     ) as client:
         for _ in range(10):
-            assert client.post("/api/site/leads", json=LEAD, headers=headers).status_code == 201
+            assert client.post("/api/site/leads", json=LEAD, headers=headers).status_code == 202
         blocked = client.post(
             "/api/site/leads", json=LEAD, headers={"X-Forwarded-For": "203.0.113.8"}
         )
@@ -182,10 +182,10 @@ def test_forwarded_for_used_behind_trusted_proxy(
     first = {"X-Forwarded-For": "203.0.113.7", "X-Site-Client": "site-web"}
     with TestClient(app, client=("127.0.0.1", 51000)) as client:
         for _ in range(10):
-            assert client.post("/api/site/leads", json=LEAD, headers=first).status_code == 201
+            assert client.post("/api/site/leads", json=LEAD, headers=first).status_code == 202
         assert client.post("/api/site/leads", json=LEAD, headers=first).status_code == 429
         other = {"X-Forwarded-For": "203.0.113.8", "X-Site-Client": "site-web"}
-        assert client.post("/api/site/leads", json=LEAD, headers=other).status_code == 201
+        assert client.post("/api/site/leads", json=LEAD, headers=other).status_code == 202
 
 
 def test_post_limit_applies_to_every_path_under_the_prefix(

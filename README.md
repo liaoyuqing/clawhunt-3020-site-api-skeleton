@@ -90,7 +90,7 @@ Interactive docs: `/api/site/docs`. Exported fragment: `docs/openapi-site.json`
 | GET | `/api/site/pages` | paginated list of published pages (`limit` 1–50, `offset`) |
 | GET | `/api/site/pages/{slug}` | one published page |
 | GET | `/api/site/settings` | published site settings as a key/value list |
-| POST | `/api/site/leads` | join request; the only write route, used to exercise the POST limit |
+| POST | `/api/site/leads` | validates an enquiry and stores nothing (`202`), used to exercise the POST limit |
 
 The write route also requires the custom header `X-Site-Client: site-web`
 (any non-empty value up to 40 characters). Browser forms cannot set a custom

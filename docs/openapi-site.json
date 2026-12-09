@@ -152,7 +152,8 @@
         "tags": [
           "site"
         ],
-        "summary": "Submit an enquiry (rate limited)",
+        "summary": "Validate an enquiry without storing it",
+        "description": "Example write path: validates a payload and stores nothing.\n\nIt exists only to carry the POST limit that AC2 measures.  No table is\ntouched, so an anonymous caller cannot fill the database through it.",
         "operationId": "create_lead_api_site_leads_post",
         "parameters": [
           {
@@ -180,7 +181,7 @@
           }
         },
         "responses": {
-          "201": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
