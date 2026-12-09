@@ -8,6 +8,7 @@ by construction and cannot widen the result set.
 from __future__ import annotations
 
 import logging
+import json
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -75,6 +76,11 @@ def create_app(
 
     app.include_router(site_router, prefix=API_PREFIX)
 
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        path_prefix=API_PREFIX,
+        max_bytes=settings.max_request_bytes,
+    )
     # Inner to outer: cache wraps the router, the limiter counts every request
     # (including conditional 304s), CORS stays outermost so its headers are
     # present on 429 and 304 responses too.
@@ -120,3 +126,74 @@ def create_app(
         return fail(500, "internal server error")
 
     return app
+
+
+class RequestBodyLimitMiddleware:
+    """Reject oversized write bodies before they reach the router.
+
+    Only POST under the public prefix is affected.  A declared Content-Length
+    above the cap is refused immediately; a chunked body is counted while it is
+    streamed so a missing header cannot bypass the cap.
+    """
+
+    def __init__(self, app, *, path_prefix: str = "/api/site", max_bytes: int = 65536) -> None:
+        self.app = app
+        self._prefix = path_prefix
+        self._max = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope["type"] != "http"
+            or scope.get("method") != "POST"
+            or not scope.get("path", "").startswith(self._prefix)
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        for name, value in scope.get("headers", []):
+            if name.lower() == b"content-length" and value.isdigit() and int(value) > self._max:
+                await self._reject(send)
+                return
+
+        received = 0
+        too_large = False
+        sent = False
+
+        async def limited_receive():
+            nonlocal received, too_large
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self._max:
+                    too_large = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+            return message
+
+        async def watched_send(message):
+            nonlocal sent
+            if too_large:
+                if message["type"] == "http.response.start" and not sent:
+                    await self._reject(send)
+                    sent = True
+                    return
+                if too_large and message["type"] in ("http.response.start", "http.response.body"):
+                    return
+            await send(message)
+
+        await self.app(scope, limited_receive, watched_send)
+
+    async def _reject(self, send) -> None:
+        payload = json.dumps(
+            {"code": 413, "message": "request body too large", "data": {"max_bytes": self._max}}
+        ).encode("utf-8")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(payload)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": payload})

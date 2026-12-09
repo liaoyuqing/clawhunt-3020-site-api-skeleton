@@ -2,14 +2,18 @@
 
 Fixed window: one counter per (method bucket, client IP, 60 second window).
 GET and POST have independent buckets so a burst of form posts can never
-starve page reads.  If Redis is unreachable the limiter degrades open (allows
-the request) and marks the response with X-RateLimit-Degraded: 1, because a
-public read route must not become unavailable when its cache tier blips.
+starve page reads.  Redis is the shared counter; if it is unreachable the
+limiter falls back to a process-local counter with the same limits instead of
+removing the cap, and marks the response with X-RateLimit-Degraded: 1.  The
+fallback is per worker process, so with N workers the effective ceiling is
+N x limit until Redis returns.  With no Redis configured at all the same local
+counter is used, so limits still apply in single-process development.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass
 
@@ -56,6 +60,7 @@ class FixedWindowLimiter:
         self._window = window_seconds
         self._clock = clock or time.time
         self._last_degraded = False
+        self._fallback = LocalWindowCounter(window_seconds=window_seconds, clock=self._clock)
 
     @property
     def enabled(self) -> bool:
@@ -64,7 +69,7 @@ class FixedWindowLimiter:
     def check(self, *, bucket: str, identity: str, limit: int) -> LimitDecision:
         if self._client is None:
             self._last_degraded = True
-            return LimitDecision(True, limit, limit, 0, True)
+            return self._fallback.check(bucket=bucket, identity=identity, limit=limit)
 
         now = self._clock()
         window_id = int(now // self._window)
@@ -76,8 +81,8 @@ class FixedWindowLimiter:
             ttl = int(self._client.ttl(key))
         except Exception as exc:  # pragma: no cover - exercised with a broken client
             self._last_degraded = True
-            logger.warning("rate limit degraded open (%s)", exc.__class__.__name__)
-            return LimitDecision(True, limit, limit, 0, True)
+            logger.warning("rate limit degraded to local counter (%s)", exc.__class__.__name__)
+            return self._fallback.check(bucket=bucket, identity=identity, limit=limit)
 
         if count > limit:
             retry_after = ttl if ttl > 0 else max(1, self._window - int(now % self._window))
@@ -92,6 +97,35 @@ class FixedWindowLimiter:
             return bool(self._client.ping())
         except Exception:
             return False
+
+
+class LocalWindowCounter:
+    """Process-local fixed window used when Redis is unavailable.
+
+    Keeps the same limit semantics as the shared counter so an outage does not
+    silently remove protection; entries expire by window id and a bounded map
+    keeps memory small.
+    """
+
+    def __init__(self, *, window_seconds: int = 60, clock=None) -> None:
+        self._window = window_seconds
+        self._clock = clock or time.time
+        self._lock = threading.Lock()
+        self._counts: dict[tuple[str, str, int], int] = {}
+
+    def check(self, *, bucket: str, identity: str, limit: int) -> LimitDecision:
+        now = self._clock()
+        window_id = int(now // self._window)
+        key = (bucket, identity, window_id)
+        with self._lock:
+            if len(self._counts) > 4096:
+                self._counts = {k: v for k, v in self._counts.items() if k[2] == window_id}
+            count = self._counts.get(key, 0) + 1
+            self._counts[key] = count
+        if count > limit:
+            retry_after = max(1, self._window - int(now % self._window))
+            return LimitDecision(False, limit, 0, retry_after, True)
+        return LimitDecision(True, limit, max(0, limit - count), 0, True)
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -116,6 +150,14 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         )
 
         if not decision.allowed:
+            headers = {
+                "Retry-After": str(decision.retry_after),
+                "X-RateLimit-Limit": str(decision.limit),
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": str(decision.retry_after),
+            }
+            if decision.degraded:
+                headers["X-RateLimit-Degraded"] = "1"
             return fail(
                 429,
                 "rate limit exceeded",
@@ -124,12 +166,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     "window_seconds": self._settings.rate_window_seconds,
                     "retry_after_seconds": decision.retry_after,
                 },
-                headers={
-                    "Retry-After": str(decision.retry_after),
-                    "X-RateLimit-Limit": str(decision.limit),
-                    "X-RateLimit-Remaining": "0",
-                    "X-RateLimit-Reset": str(decision.retry_after),
-                },
+                headers=headers,
             )
 
         response = await call_next(request)

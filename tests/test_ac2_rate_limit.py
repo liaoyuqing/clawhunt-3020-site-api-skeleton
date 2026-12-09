@@ -48,12 +48,18 @@ def test_get_budget_is_independent_from_post(client):
     assert client.post("/api/site/leads", json=LEAD).status_code == 429
 
 
-def test_get_limit_is_120_per_minute(client):
-    for _ in range(120):
-        assert client.get("/api/site/pages").status_code == 200
-    blocked = client.get("/api/site/pages")
-    assert blocked.status_code == 429
-    assert blocked.headers["Retry-After"].isdigit()
+def test_get_limit_is_120_per_minute(settings, session_factory, redis_client, rate_limit_prefix):
+    clock = FakeClock()
+    limiter = FixedWindowLimiter(
+        redis_client, prefix=rate_limit_prefix, window_seconds=60, clock=clock
+    )
+    app = create_app(settings, session_factory=session_factory, limiter=limiter)
+    with TestClient(app, client=("anon-a.site.test", 51000)) as client:
+        for _ in range(120):
+            assert client.get("/api/site/pages").status_code == 200
+        blocked = client.get("/api/site/pages")
+        assert blocked.status_code == 429
+        assert blocked.headers["Retry-After"].isdigit()
 
 
 def test_other_client_has_its_own_budget(app):
@@ -81,7 +87,7 @@ def test_window_reset_allows_traffic_again(settings, session_factory, redis_clie
         assert client.post("/api/site/leads", json=LEAD).status_code == 201
 
 
-def test_redis_outage_degrades_open(settings, session_factory):
+def test_redis_outage_falls_back_to_local_counter(settings, session_factory):
     class BrokenRedis:
         def incr(self, key):
             raise ConnectionError("redis down")
@@ -98,10 +104,16 @@ def test_redis_outage_degrades_open(settings, session_factory):
         def close(self):
             pass
 
-    limiter = FixedWindowLimiter(BrokenRedis(), prefix="site:rl:broken", window_seconds=60)
+    limiter = FixedWindowLimiter(
+        BrokenRedis(), prefix="site:rl:broken", window_seconds=60, clock=FakeClock()
+    )
     app = create_app(settings, session_factory=session_factory, limiter=limiter)
     with TestClient(app, client=("anon-a.site.test", 51000)) as client:
-        for _ in range(12):
+        for _ in range(10):
             response = client.post("/api/site/leads", json=LEAD)
             assert response.status_code == 201
             assert response.headers["X-RateLimit-Degraded"] == "1"
+        blocked = client.post("/api/site/leads", json=LEAD)
+        assert blocked.status_code == 429
+        assert blocked.headers["X-RateLimit-Degraded"] == "1"
+        assert 1 <= int(blocked.headers["Retry-After"]) <= 60

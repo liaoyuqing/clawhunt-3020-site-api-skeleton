@@ -48,11 +48,12 @@ Everything is read from the environment; nothing is stored in the repository.
 | `SITE_SITE_ID` | yes | — | UUID of the site inside that organisation |
 | `SITE_DATABASE_URL` | yes | — | SQLAlchemy URL, e.g. `postgresql+psycopg://user:pass@host:5432/site` |
 | `SITE_ALLOWED_ORIGINS` | yes | — | comma separated browser origins; a wildcard is rejected |
-| `SITE_REDIS_URL` | no | — | Redis URL for the limiter; when absent the limiter degrades open |
+| `SITE_REDIS_URL` | no | — | Redis URL for the shared limiter; when absent the process-local counter is used |
 | `SITE_RATE_GET_PER_MINUTE` | no | `120` | GET requests allowed per IP per window |
 | `SITE_RATE_POST_PER_MINUTE` | no | `10` | POST requests allowed per IP per window |
 | `SITE_RATE_WINDOW_SECONDS` | no | `60` | fixed window length |
 | `SITE_CACHE_MAX_AGE_SECONDS` | no | `300` | value used in `Cache-Control: public, max-age=...` |
+| `SITE_MAX_REQUEST_BYTES` | no | `65536` | largest accepted POST body under `/api/site` |
 | `SITE_TRUST_PROXY_HEADERS` | no | `false` | use the first `X-Forwarded-For` hop as the client address |
 | `SITE_RATE_LIMIT_PREFIX` | no | `site:rl` | Redis key prefix |
 
@@ -124,9 +125,10 @@ existence of a draft is not leaked.
 
 * Every successful `GET` under `/api/site` returns
   `Cache-Control: public, max-age=300` and a strong `ETag`.
-* The validator is `"<first 32 hex chars of SHA-256(response body)>"`. It is a
-  strong validator: it changes whenever a single byte of the payload changes,
-  including ordering, counts and timestamps.
+* The validator is `"<first 32 hex chars of SHA-256(media type + "\n" + body)>"`,
+  34 characters in total. The media type is part of the digest, so the same
+  bytes under a different content type never share a tag. It changes whenever a
+  single byte of the representation changes, including ordering and counts.
 * `If-None-Match` understands the exact tag, weak tags (`W/"..."`), comma
   separated lists and `*`. On a match the server answers `304 Not Modified`
   with the same `ETag`, the same `Cache-Control`, and no body.
@@ -140,9 +142,11 @@ existence of a draft is not leaked.
 * On rejection the response is `429` with `Retry-After` (seconds), plus
   `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`.
 * Successful responses carry the same `X-RateLimit-*` headers.
-* If Redis is unreachable the limiter **degrades open** — requests pass and the
-  response is marked `X-RateLimit-Degraded: 1`. A public read path should not
-  go down because its counter store blipped.
+* If Redis is unreachable the limiter falls back to an in-process fixed window
+  with the same limits and marks the response `X-RateLimit-Degraded: 1`. The cap
+  stays in place instead of disappearing; with N workers the effective ceiling
+  is N x limit until Redis returns. The same fallback is used when
+  `SITE_REDIS_URL` is not configured.
 
 ## CORS
 
@@ -155,6 +159,8 @@ rate-limit headers are exposed to the browser.
 
 Set a PostgreSQL 16 URL; the suite creates its own schema, runs the Alembic
 migration into it, truncates between tests and drops the schema afterwards.
+The schema name carries a random suffix so parallel runs on one database cannot
+drop each other; set `SITE_TEST_SCHEMA` to pin it when reproducing a run.
 `SITE_TEST_REDIS_URL` is optional: without it an in-process `fakeredis`
 instance is used, with it the limiter runs against the real Redis.
 
@@ -176,6 +182,9 @@ the result set.
 and `deleted_at`. Deletion is soft; no route physically removes a row. Money,
 where it appears in later iterations of this schema, is stored as integer minor
 units (cents).
+
+UUID defaults use `gen_random_uuid()`, which is part of core PostgreSQL since
+version 13; no `pgcrypto` extension is required on PostgreSQL 16.
 
 ## Notes
 

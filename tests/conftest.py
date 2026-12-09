@@ -26,7 +26,9 @@ from app.main import create_app
 from app.models import SitePage, SiteSetting
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = os.environ.get("SITE_TEST_SCHEMA", "clawhunt_3020_test")
+# A random suffix keeps concurrent runs (several agents share one database)
+# from dropping each other's schema.  Pin SITE_TEST_SCHEMA to reproduce a run.
+SCHEMA = os.environ.get("SITE_TEST_SCHEMA") or f"clawhunt_3020_test_{uuid.uuid4().hex[:8]}"
 DATABASE_URL = os.environ.get("SITE_TEST_DATABASE_URL", "").strip()
 REDIS_URL = os.environ.get("SITE_TEST_REDIS_URL", "").strip()
 
@@ -37,6 +39,16 @@ ORG_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
 SITE_ID = uuid.UUID("00000000-0000-4000-8000-0000000000b2")
 OTHER_ORG_ID = uuid.UUID("00000000-0000-4000-8000-0000000000c3")
 OTHER_SITE_ID = uuid.UUID("00000000-0000-4000-8000-0000000000d4")
+
+
+class FrozenClock:
+    """Deterministic clock so a suite run cannot straddle a window boundary."""
+
+    def __init__(self, now: float = 1_700_000_000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
 
 if not DATABASE_URL:
     raise RuntimeError(
@@ -136,7 +148,7 @@ def settings(rate_limit_prefix) -> Settings:
 @pytest.fixture
 def limiter(redis_client, rate_limit_prefix) -> FixedWindowLimiter:
     return FixedWindowLimiter(
-        redis_client, prefix=rate_limit_prefix, window_seconds=60
+        redis_client, prefix=rate_limit_prefix, window_seconds=60, clock=FrozenClock()
     )
 
 

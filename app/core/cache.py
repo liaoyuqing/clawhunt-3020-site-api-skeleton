@@ -1,9 +1,10 @@
 """Strong ETag and public cache headers for anonymous GET responses.
 
-The validator is a strong ETag derived from the SHA-256 of the exact bytes
-that would be sent, truncated to 32 hex characters and quoted.  Because it is
-byte-derived, any change to the payload (including tenant filtering) changes
-the validator.  A matching If-None-Match yields 304 with no body.
+The validator covers the full representation: the response media type plus the
+exact bytes that would be sent, hashed with SHA-256 and truncated to 32 hex
+characters.  Two responses only share a validator when both the media type and
+the payload bytes match; any change to tenant filtering or field content
+changes it.  A matching If-None-Match yields 304 with no body.
 """
 
 from __future__ import annotations
@@ -18,10 +19,11 @@ from starlette.responses import Response
 logger = logging.getLogger("site_api.cache")
 
 
-def build_etag(body: bytes) -> str:
-    """Return a strong ETag for the response body."""
+def build_etag(body: bytes, media_type: str = "application/json") -> str:
+    """Return a strong ETag for the media type and representation bytes."""
 
-    return '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+    digest = hashlib.sha256(media_type.encode("utf-8") + b"\n" + body).hexdigest()
+    return '"' + digest[:32] + '"'
 
 
 def etag_matches(header_value: str | None, etag: str) -> bool:
@@ -57,7 +59,7 @@ class PublicCacheMiddleware(BaseHTTPMiddleware):
             return response
 
         body = b"".join([chunk async for chunk in response.body_iterator])
-        etag = build_etag(body)
+        etag = build_etag(body, response.media_type or "application/json")
         cache_control = f"public, max-age={self._max_age}"
 
         if etag_matches(request.headers.get("if-none-match"), etag):

@@ -86,6 +86,7 @@ class Settings:
     post_limit_per_minute: int = 10
     rate_window_seconds: int = 60
     cache_max_age_seconds: int = 300
+    max_request_bytes: int = 65536
     trust_proxy_headers: bool = False
     rate_limit_prefix: str = "site:rl"
 
@@ -102,6 +103,7 @@ class Settings:
             post_limit_per_minute=_positive_int("SITE_RATE_POST_PER_MINUTE", 10),
             rate_window_seconds=_positive_int("SITE_RATE_WINDOW_SECONDS", 60),
             cache_max_age_seconds=_positive_int("SITE_CACHE_MAX_AGE_SECONDS", 300),
+            max_request_bytes=_positive_int("SITE_MAX_REQUEST_BYTES", 65536),
             trust_proxy_headers=_bool("SITE_TRUST_PROXY_HEADERS", False),
             rate_limit_prefix=os.environ.get("SITE_RATE_LIMIT_PREFIX", "site:rl").strip() or "site:rl",
         )
