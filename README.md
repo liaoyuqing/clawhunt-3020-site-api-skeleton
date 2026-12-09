@@ -66,9 +66,10 @@ environment.
 pip install -r requirements.txt
 export SITE_ORG_ID=00000000-0000-4000-8000-0000000000a1
 export SITE_SITE_ID=00000000-0000-4000-8000-0000000000b2
-export SITE_DATABASE_URL='postgresql+psycopg://site:site@127.0.0.1:5432/member_site'
+# Standard SQLAlchemy URL; supply the user, password and host of your deployment.
+export SITE_DATABASE_URL='postgresql+psycopg://db-host:5432/member_site'
 export SITE_ALLOWED_ORIGINS='https://www.member-site.test'
-export SITE_REDIS_URL='redis://127.0.0.1:6379/0'
+export SITE_REDIS_URL='redis://cache-host:6379/0'
 
 alembic upgrade head
 python scripts/seed_demo.py
@@ -158,8 +159,8 @@ migration into it, truncates between tests and drops the schema afterwards.
 instance is used, with it the limiter runs against the real Redis.
 
 ```bash
-export SITE_TEST_DATABASE_URL='postgresql+psycopg://site:site@127.0.0.1:5432/member_site_test'
-export SITE_TEST_REDIS_URL='redis://127.0.0.1:6379/5'
+export SITE_TEST_DATABASE_URL='postgresql+psycopg://db-host:5432/member_site_test'
+export SITE_TEST_REDIS_URL='redis://cache-host:6379/5'
 pytest -q
 ```
 
