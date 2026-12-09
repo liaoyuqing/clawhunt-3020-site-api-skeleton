@@ -43,6 +43,10 @@ def seed(factory, settings: Settings) -> None:
         ("ev-other-org", "published", 6, False, OTHER_ORG),
     ]
     with factory() as session:
+        # The demo database is disposable: start from an empty set so the
+        # measured counts do not depend on what an earlier seed script left
+        # behind.
+        session.execute(text("TRUNCATE TABLE site_pages, site_settings, site_leads"))
         for slug, status, order, deleted, org in rows:
             session.add(
                 SitePage(
@@ -105,8 +109,18 @@ def main() -> int:
     factory = build_session_factory(settings.database_url)
     limiter = build_limiter(settings)
     app = create_app(settings, session_factory=factory, limiter=limiter)
-    client = TestClient(app, client=("evidence-client.site.test", 50000), raise_server_exceptions=False)
-    tenant_client = TestClient(app, client=("evidence-tenant.site.test", 50001), raise_server_exceptions=False)
+    client = TestClient(
+        app,
+        client=("evidence-client.site.test", 50000),
+        headers={"X-Site-Client": "site-web"},
+        raise_server_exceptions=False,
+    )
+    tenant_client = TestClient(
+        app,
+        client=("evidence-tenant.site.test", 50001),
+        headers={"X-Site-Client": "site-web"},
+        raise_server_exceptions=False,
+    )
 
     report: list[str] = []
     ok = True
@@ -185,15 +199,17 @@ def main() -> int:
             "/api/site/pages",
             params={"org_id": str(OTHER_ORG), "site_id": str(OTHER_SITE)},
         ).json()["data"]
-        created = tenant_client.post(
+        rejected = tenant_client.post(
             "/api/site/leads",
             json={**lead, "org_id": str(OTHER_ORG), "site_id": str(OTHER_SITE)},
             params={"org_id": str(OTHER_ORG)},
         )
+        created = tenant_client.post("/api/site/leads", json=lead)
         with factory() as session:
             stored = session.scalars(select(SiteLead).where(SiteLead.message == MARK)).all()
         ac4 = (
             [item["slug"] for item in foreign["items"]] == ["ev-about", "ev-membership"]
+            and rejected.status_code == 422
             and created.status_code == 201
             and len(stored) == 11
             and all(row.org_id == settings.org_id and row.site_id == settings.site_id for row in stored)
@@ -201,7 +217,8 @@ def main() -> int:
         ok = ok and ac4
         report.append(
             f"AC4 {'PASS' if ac4 else 'FAIL'} foreign_query_slugs={len(foreign['items'])} "
-            f"post_status={created.status_code} stored_leads={len(stored)} "
+            f"tenant_body_status={rejected.status_code} clean_post_status={created.status_code} "
+            f"stored_leads={len(stored)} "
             f"stored_org_env_match={all(row.org_id == settings.org_id for row in stored)}"
         )
     finally:

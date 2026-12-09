@@ -54,12 +54,14 @@ Everything is read from the environment; nothing is stored in the repository.
 | `SITE_RATE_WINDOW_SECONDS` | no | `60` | fixed window length |
 | `SITE_CACHE_MAX_AGE_SECONDS` | no | `300` | value used in `Cache-Control: public, max-age=...` |
 | `SITE_MAX_REQUEST_BYTES` | no | `65536` | largest accepted POST body under `/api/site` |
-| `SITE_TRUST_PROXY_HEADERS` | no | `false` | use the first `X-Forwarded-For` hop as the client address |
+| `SITE_TRUST_PROXY_HEADERS` | no | `false` | honour `X-Forwarded-For` when the peer is a trusted proxy |
+| `SITE_TRUSTED_PROXIES` | when the above is on | — | comma separated CIDRs whose `X-Forwarded-For` is believed; required, else the app refuses to start |
 | `SITE_RATE_LIMIT_PREFIX` | no | `site:rl` | Redis key prefix |
 
-Requests carrying `org_id` or `site_id` as query parameters or body fields are
-accepted but those values are ignored: tenant scope exists only in the
-environment.
+Tenant scope exists only in the environment. No route declares `org_id` or
+`site_id`, so a query parameter with that name is simply not read; a POST body
+carrying either field is rejected with `422` because the request models use
+`extra="forbid"` instead of silently dropping data.
 
 ## Run
 
@@ -89,6 +91,11 @@ Interactive docs: `/api/site/docs`. Exported fragment: `docs/openapi-site.json`
 | GET | `/api/site/pages/{slug}` | one published page |
 | GET | `/api/site/settings` | published site settings as a key/value list |
 | POST | `/api/site/leads` | join request; the only write route, used to exercise the POST limit |
+
+The write route also requires the custom header `X-Site-Client: site-web`
+(any non-empty value up to 40 characters). Browser forms cannot set a custom
+header, so a cross-site form post is rejected even though the endpoint is
+anonymous; `422` is returned when the header is missing.
 
 ### Response envelope
 
@@ -139,6 +146,9 @@ existence of a draft is not leaked.
 * Fixed window, one Redis counter per (method, client IP, window). Keys look
   like `site:rl:get:<ip>:<window_id>`.
 * GET and POST use independent buckets, so a form flood cannot starve reads.
+* The client IP is the socket peer. `X-Forwarded-For` is read only when
+  `SITE_TRUST_PROXY_HEADERS=1` **and** the peer matches `SITE_TRUSTED_PROXIES`;
+  otherwise a caller could spoof a new identity per request and bypass the cap.
 * On rejection the response is `429` with `Retry-After` (seconds), plus
   `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`.
 * Successful responses carry the same `X-RateLimit-*` headers.
@@ -152,8 +162,9 @@ existence of a draft is not leaked.
 
 Only the origins listed in `SITE_ALLOWED_ORIGINS` are echoed back. A wildcard
 is rejected at start-up. Preflight requests are answered for `GET`, `POST` and
-`OPTIONS`; `If-None-Match` is an allowed request header and `ETag` plus the
-rate-limit headers are exposed to the browser.
+`OPTIONS`; `If-None-Match` and the required `X-Site-Client` header are allowed
+request headers, and `ETag` plus the rate-limit headers are exposed to the
+browser.
 
 ## Tests
 

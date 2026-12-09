@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from functools import lru_cache
+from ipaddress import ip_network
 from uuid import UUID
 
 
@@ -73,6 +74,24 @@ def parse_origin_list(raw: str) -> tuple[str, ...]:
     return tuple(origins)
 
 
+def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
+    """Validate the proxies whose X-Forwarded-For header may be believed."""
+
+    networks: list[str] = []
+    for part in raw.split(","):
+        value = part.strip()
+        if not value:
+            continue
+        try:
+            network = ip_network(value, strict=False)
+        except ValueError as exc:
+            raise ConfigError(f"SITE_TRUSTED_PROXIES entry {value!r} is not a CIDR") from exc
+        text = str(network)
+        if text not in networks:
+            networks.append(text)
+    return tuple(networks)
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Immutable configuration snapshot for one process."""
@@ -88,11 +107,20 @@ class Settings:
     cache_max_age_seconds: int = 300
     max_request_bytes: int = 65536
     trust_proxy_headers: bool = False
+    trusted_proxies: tuple[str, ...] = ()
     rate_limit_prefix: str = "site:rl"
 
     @classmethod
     def from_env(cls) -> "Settings":
         redis_url = os.environ.get("SITE_REDIS_URL", "").strip() or None
+        trust_proxy_headers = _bool("SITE_TRUST_PROXY_HEADERS", False)
+        trusted_proxies = parse_trusted_proxies(os.environ.get("SITE_TRUSTED_PROXIES", ""))
+        if trust_proxy_headers and not trusted_proxies:
+            # Believing X-Forwarded-For from anyone would let a caller pick its
+            # own rate limit identity, so the proxy list is mandatory.
+            raise ConfigError(
+                "SITE_TRUSTED_PROXIES is required when SITE_TRUST_PROXY_HEADERS is enabled"
+            )
         return cls(
             org_id=UUID(_require("SITE_ORG_ID")),
             site_id=UUID(_require("SITE_SITE_ID")),
@@ -104,7 +132,8 @@ class Settings:
             rate_window_seconds=_positive_int("SITE_RATE_WINDOW_SECONDS", 60),
             cache_max_age_seconds=_positive_int("SITE_CACHE_MAX_AGE_SECONDS", 300),
             max_request_bytes=_positive_int("SITE_MAX_REQUEST_BYTES", 65536),
-            trust_proxy_headers=_bool("SITE_TRUST_PROXY_HEADERS", False),
+            trust_proxy_headers=trust_proxy_headers,
+            trusted_proxies=trusted_proxies,
             rate_limit_prefix=os.environ.get("SITE_RATE_LIMIT_PREFIX", "site:rl").strip() or "site:rl",
         )
 

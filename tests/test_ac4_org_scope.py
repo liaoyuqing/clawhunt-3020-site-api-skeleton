@@ -54,7 +54,7 @@ def test_settings_stay_in_env_scope(client, seed, session_factory):
     assert own.site_id == SITE_ID
 
 
-def test_post_body_tenant_fields_are_dropped(client, seed, session_factory):
+def test_post_body_tenant_fields_are_rejected(client, session_factory):
     payload = {
         **LEAD,
         "org_id": str(OTHER_ORG_ID),
@@ -65,15 +65,25 @@ def test_post_body_tenant_fields_are_dropped(client, seed, session_factory):
         params={"org_id": str(OTHER_ORG_ID), "site_id": str(OTHER_SITE_ID)},
         json=payload,
     )
-    assert response.status_code == 201, response.text
-    created = response.json()["data"]
+    assert response.status_code == 422, response.text
+    fields = {tuple(error["loc"]) for error in response.json()["data"]["errors"]}
+    assert ("body", "org_id") in fields
+    assert ("body", "site_id") in fields
 
+    with session_factory() as session:
+        assert session.scalars(select(SiteLead)).all() == []
+
+    stored = client.post(
+        "/api/site/leads",
+        params={"org_id": str(OTHER_ORG_ID), "site_id": str(OTHER_SITE_ID)},
+        json=LEAD,
+    )
+    assert stored.status_code == 201, stored.text
     with session_factory() as session:
         rows = session.scalars(select(SiteLead)).all()
     assert len(rows) == 1
     assert rows[0].org_id == ORG_ID
     assert rows[0].site_id == SITE_ID
-    assert str(rows[0].id) == created["id"]
     assert rows[0].status == "new"
 
 

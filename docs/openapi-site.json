@@ -154,15 +154,30 @@
         ],
         "summary": "Submit an enquiry (rate limited)",
         "operationId": "create_lead_api_site_leads_post",
+        "parameters": [
+          {
+            "name": "X-Site-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "Required custom header; browser forms cannot set it, which blocks CSRF.",
+              "title": "X-Site-Client"
+            },
+            "description": "Required custom header; browser forms cannot set it, which blocks CSRF."
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LeadCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -231,6 +246,7 @@
             "default": "site"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name",

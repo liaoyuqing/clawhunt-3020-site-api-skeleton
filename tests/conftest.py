@@ -116,9 +116,27 @@ def clean_tables(engine):
 def redis_client():
     if REDIS_URL:
         import redis
+        import time
+        from redis.exceptions import ConnectionError as RedisConnectionError
+        from redis.exceptions import TimeoutError as RedisTimeoutError
 
-        client = redis.Redis.from_url(REDIS_URL, decode_responses=True)
-        client.ping()
+        client = redis.Redis.from_url(
+            REDIS_URL,
+            decode_responses=True,
+            socket_connect_timeout=5.0,
+            socket_timeout=5.0,
+        )
+        # A shared remote Redis occasionally drops a TCP handshake; retry the
+        # health check instead of turning infrastructure jitter into a test
+        # failure.
+        for attempt in range(3):
+            try:
+                client.ping()
+                break
+            except (RedisConnectionError, RedisTimeoutError):
+                if attempt == 2:
+                    raise
+                time.sleep(2)
     else:
         import fakeredis
 
@@ -159,7 +177,14 @@ def app(settings, session_factory, limiter):
 
 @pytest.fixture
 def client(app) -> TestClient:
-    with TestClient(app, client=("anon-a.site.test", 51000), raise_server_exceptions=False) as test_client:
+    # The write endpoint requires a custom header (CSRF defence); the fixture
+    # models a genuine first-party page that always sends it.
+    with TestClient(
+        app,
+        client=("anon-a.site.test", 51000),
+        headers={"X-Site-Client": "site-web"},
+        raise_server_exceptions=False,
+    ) as test_client:
         yield test_client
 
 

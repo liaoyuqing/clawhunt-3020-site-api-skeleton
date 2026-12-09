@@ -16,6 +16,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from ipaddress import ip_address, ip_network
 
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -38,17 +39,36 @@ class LimitDecision:
     degraded: bool = False
 
 
-def client_ip(request: Request, *, trust_proxy_headers: bool) -> str:
-    """Resolve the client IP used as the rate limit identity."""
+def _peer_trusted(peer: str, trusted_proxies: tuple[str, ...]) -> bool:
+    try:
+        address = ip_address(peer)
+    except ValueError:
+        return False
+    return any(address in ip_network(network) for network in trusted_proxies)
 
-    if trust_proxy_headers:
+
+def client_ip(
+    request: Request,
+    *,
+    trust_proxy_headers: bool,
+    trusted_proxies: tuple[str, ...] = (),
+) -> str:
+    """Resolve the client IP used as the rate limit identity.
+
+    X-Forwarded-For is only read when the immediate peer is one of the
+    configured proxies; otherwise a caller could mint a fresh identity per
+    request and bypass the limit by spoofing the header.
+    """
+
+    client = request.client
+    peer = client.host if client is not None else "unknown"
+    if trust_proxy_headers and trusted_proxies and _peer_trusted(peer, trusted_proxies):
         forwarded = request.headers.get(CLIENT_IP_HEADER)
         if forwarded:
             first = forwarded.split(",")[0].strip()
             if first:
                 return first
-    client = request.client
-    return client.host if client is not None else "unknown"
+    return peer
 
 
 class FixedWindowLimiter:
@@ -141,7 +161,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         is_get = request.method == "GET"
         limit = self._settings.get_limit_per_minute if is_get else self._settings.post_limit_per_minute
-        identity = client_ip(request, trust_proxy_headers=self._settings.trust_proxy_headers)
+        identity = client_ip(
+            request,
+            trust_proxy_headers=self._settings.trust_proxy_headers,
+            trusted_proxies=self._settings.trusted_proxies,
+        )
         decision = await run_in_threadpool(
             self._limiter.check,
             bucket=request.method.lower(),

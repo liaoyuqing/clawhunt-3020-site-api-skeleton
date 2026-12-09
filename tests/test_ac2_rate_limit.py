@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 from starlette.testclient import TestClient
 
 from app.core.ratelimit import FixedWindowLimiter
@@ -54,7 +56,11 @@ def test_get_limit_is_120_per_minute(settings, session_factory, redis_client, ra
         redis_client, prefix=rate_limit_prefix, window_seconds=60, clock=clock
     )
     app = create_app(settings, session_factory=session_factory, limiter=limiter)
-    with TestClient(app, client=("anon-a.site.test", 51000)) as client:
+    with TestClient(
+        app,
+        client=("anon-a.site.test", 51000),
+        headers={"X-Site-Client": "site-web"},
+    ) as client:
         for _ in range(120):
             assert client.get("/api/site/pages").status_code == 200
         blocked = client.get("/api/site/pages")
@@ -63,12 +69,20 @@ def test_get_limit_is_120_per_minute(settings, session_factory, redis_client, ra
 
 
 def test_other_client_has_its_own_budget(app):
-    with TestClient(app, client=("anon-a.site.test", 51000)) as first:
+    with TestClient(
+        app,
+        client=("anon-a.site.test", 51000),
+        headers={"X-Site-Client": "site-web"},
+    ) as first:
         for _ in range(10):
             assert first.post("/api/site/leads", json=LEAD).status_code == 201
         assert first.post("/api/site/leads", json=LEAD).status_code == 429
 
-    with TestClient(app, client=("anon-b.site.test", 51000)) as second:
+    with TestClient(
+        app,
+        client=("anon-b.site.test", 51000),
+        headers={"X-Site-Client": "site-web"},
+    ) as second:
         assert second.post("/api/site/leads", json=LEAD).status_code == 201
 
 
@@ -78,7 +92,11 @@ def test_window_reset_allows_traffic_again(settings, session_factory, redis_clie
         redis_client, prefix=rate_limit_prefix, window_seconds=60, clock=clock
     )
     app = create_app(settings, session_factory=session_factory, limiter=limiter)
-    with TestClient(app, client=("anon-a.site.test", 51000)) as client:
+    with TestClient(
+        app,
+        client=("anon-a.site.test", 51000),
+        headers={"X-Site-Client": "site-web"},
+    ) as client:
         for _ in range(10):
             assert client.post("/api/site/leads", json=LEAD).status_code == 201
         assert client.post("/api/site/leads", json=LEAD).status_code == 429
@@ -108,7 +126,11 @@ def test_redis_outage_falls_back_to_local_counter(settings, session_factory):
         BrokenRedis(), prefix="site:rl:broken", window_seconds=60, clock=FakeClock()
     )
     app = create_app(settings, session_factory=session_factory, limiter=limiter)
-    with TestClient(app, client=("anon-a.site.test", 51000)) as client:
+    with TestClient(
+        app,
+        client=("anon-a.site.test", 51000),
+        headers={"X-Site-Client": "site-web"},
+    ) as client:
         for _ in range(10):
             response = client.post("/api/site/leads", json=LEAD)
             assert response.status_code == 201
@@ -117,3 +139,50 @@ def test_redis_outage_falls_back_to_local_counter(settings, session_factory):
         assert blocked.status_code == 429
         assert blocked.headers["X-RateLimit-Degraded"] == "1"
         assert 1 <= int(blocked.headers["Retry-After"]) <= 60
+
+
+def test_forwarded_for_ignored_from_untrusted_peer(
+    settings, session_factory, redis_client, rate_limit_prefix
+):
+    proxied = dataclasses.replace(
+        settings,
+        trust_proxy_headers=True,
+        trusted_proxies=("10.44.0.0/16",),
+    )
+    limiter = FixedWindowLimiter(
+        redis_client, prefix=rate_limit_prefix, window_seconds=60, clock=FakeClock()
+    )
+    app = create_app(proxied, session_factory=session_factory, limiter=limiter)
+    headers = {"X-Forwarded-For": "203.0.113.7"}
+    with TestClient(
+        app,
+        client=("anon-a.site.test", 51000),
+        headers={"X-Site-Client": "site-web"},
+    ) as client:
+        for _ in range(10):
+            assert client.post("/api/site/leads", json=LEAD, headers=headers).status_code == 201
+        blocked = client.post(
+            "/api/site/leads", json=LEAD, headers={"X-Forwarded-For": "203.0.113.8"}
+        )
+        assert blocked.status_code == 429
+
+
+def test_forwarded_for_used_behind_trusted_proxy(
+    settings, session_factory, redis_client, rate_limit_prefix
+):
+    proxied = dataclasses.replace(
+        settings,
+        trust_proxy_headers=True,
+        trusted_proxies=("127.0.0.1/32",),
+    )
+    limiter = FixedWindowLimiter(
+        redis_client, prefix=rate_limit_prefix, window_seconds=60, clock=FakeClock()
+    )
+    app = create_app(proxied, session_factory=session_factory, limiter=limiter)
+    first = {"X-Forwarded-For": "203.0.113.7", "X-Site-Client": "site-web"}
+    with TestClient(app, client=("127.0.0.1", 51000)) as client:
+        for _ in range(10):
+            assert client.post("/api/site/leads", json=LEAD, headers=first).status_code == 201
+        assert client.post("/api/site/leads", json=LEAD, headers=first).status_code == 429
+        other = {"X-Forwarded-For": "203.0.113.8", "X-Site-Client": "site-web"}
+        assert client.post("/api/site/leads", json=LEAD, headers=other).status_code == 201

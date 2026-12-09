@@ -61,6 +61,7 @@ def main() -> int:
     status = "FAIL"
     mismatches = 0
     compared = 0
+    total_bytes = 0
 
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -94,6 +95,7 @@ def main() -> int:
                 blob = handle.read() if handle else b""
                 local = (ROOT / relative).read_bytes()
                 compared += 1
+                total_bytes += len(blob)
                 if len(blob) != len(local) or sha256_hex(blob) != sha256_hex(local):
                     mismatches += 1
                     lines.append(
@@ -114,6 +116,7 @@ def main() -> int:
                 f"local_head: {local_head()}",
                 f"files_in_archive: {len(members)}",
                 f"files_compared: {compared}",
+                f"files_total_bytes: {total_bytes}",
                 f"mismatches: {mismatches}",
                 f"result: {status}",
                 "",
@@ -131,7 +134,10 @@ def main() -> int:
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text("\n".join(report) + "\n", encoding="utf-8")
 
-            print(f"http_status={http_status} files={compared} mismatches={mismatches} result={status}")
+            print(
+                f"http_status={http_status} files={compared} total_bytes={total_bytes} "
+                f"mismatches={mismatches} result={status}"
+            )
             print(f"report={out_relative} archive_sha256={sha256_hex(archive)}")
     else:
         out_path.parent.mkdir(parents=True, exist_ok=True)

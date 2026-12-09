@@ -19,7 +19,9 @@ def main() -> int:
     lines: list[str] = []
     ok = True
 
-    with httpx.Client(base_url=base, timeout=15.0) as client:
+    with httpx.Client(
+        base_url=base, timeout=15.0, headers={"X-Site-Client": "site-web"}
+    ) as client:
         health = client.get("/api/site/healthz")
         health_body = health.json()
         lines.append(

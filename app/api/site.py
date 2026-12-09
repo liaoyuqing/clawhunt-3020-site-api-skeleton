@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -121,7 +121,17 @@ def list_settings(request: Request, db: Session = Depends(get_db)) -> Any:
 
 
 @router.post("/leads", status_code=201, summary="Submit an enquiry (rate limited)")
-def create_lead(payload: LeadCreate, request: Request, db: Session = Depends(get_db)) -> Any:
+def create_lead(
+    payload: LeadCreate,
+    request: Request,
+    x_site_client: str = Header(
+        min_length=1,
+        max_length=40,
+        alias="X-Site-Client",
+        description="Required custom header; browser forms cannot set it, which blocks CSRF.",
+    ),
+    db: Session = Depends(get_db),
+) -> Any:
     settings = _settings(request)
     lead = SiteLead(
         org_id=settings.org_id,

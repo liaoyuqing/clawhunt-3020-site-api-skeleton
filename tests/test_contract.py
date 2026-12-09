@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.config import ConfigError, parse_origin_list
+from app.config import ConfigError, Settings, parse_origin_list, parse_trusted_proxies
 from app.main import create_app
 from starlette.testclient import TestClient
 
@@ -117,12 +117,54 @@ def test_wildcard_origin_cannot_start_the_app(settings, session_factory):
         create_app(broken, session_factory=session_factory)
 
 
+def test_trust_proxy_headers_require_an_explicit_proxy_list(monkeypatch):
+    monkeypatch.setenv("SITE_ORG_ID", "00000000-0000-4000-8000-0000000000a1")
+    monkeypatch.setenv("SITE_SITE_ID", "00000000-0000-4000-8000-0000000000b2")
+    monkeypatch.setenv("SITE_DATABASE_URL", "postgresql+psycopg://unused")
+    monkeypatch.setenv("SITE_ALLOWED_ORIGINS", "https://www.member-site.test")
+    monkeypatch.setenv("SITE_TRUST_PROXY_HEADERS", "1")
+    monkeypatch.delenv("SITE_TRUSTED_PROXIES", raising=False)
+    with pytest.raises(ConfigError):
+        Settings.from_env()
+
+    monkeypatch.setenv("SITE_TRUSTED_PROXIES", "10.0.0.0/8, 192.168.1.0/24")
+    assert parse_trusted_proxies("10.0.0.0/8, 192.168.1.0/24") == (
+        "10.0.0.0/8",
+        "192.168.1.0/24",
+    )
+    with pytest.raises(ConfigError):
+        parse_trusted_proxies("not-a-network")
+
+
 def test_second_client_ip_is_not_affected_by_first(app):
     with TestClient(app, client=("anon-a.site.test", 51000)) as first:
         for _ in range(10):
             assert first.post(
                 "/api/site/leads",
+                headers={"X-Site-Client": "site-web"},
                 json={"name": "A", "contact": "a@example.test", "message": "hi"},
             ).status_code == 201
     with TestClient(app, client=("anon-b.site.test", 51000)) as second:
         assert second.get("/api/site/healthz").status_code == 200
+
+
+def test_lead_post_without_client_header_is_rejected(client, session_factory):
+    from sqlalchemy import select
+
+    from app.models import SiteLead
+
+    bare = TestClient(
+        client.app,
+        client=("anon-c.site.test", 51000),
+        raise_server_exceptions=False,
+    )
+    response = bare.post(
+        "/api/site/leads",
+        json={"name": "A", "contact": "a@example.test", "message": "hi"},
+    )
+    assert response.status_code == 422, response.text
+    assert ("header", "X-Site-Client") in {
+        tuple(error["loc"]) for error in response.json()["data"]["errors"]
+    }
+    with session_factory() as session:
+        assert session.scalars(select(SiteLead)).all() == []
